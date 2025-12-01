@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>equiGrow Time Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .code-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+        .code-scroll::-webkit-scrollbar-track { background: #f1f5f9; }
+        .code-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .code-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 400px;
+        }
+        
+        @keyframes pulse-ring {
+            0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(59, 130, 246, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+        }
+        .active-activity {
+            animation: pulse-ring 2s infinite;
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+            color: #1d4ed8;
+            font-weight: bold;
+        }
+        
+        /* Monospace font for timers to prevent jitter */
+        .timer-text {
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: 600;
+        }
+    </style>
+    <!-- Application Structure Plan: 
+         - Feature Add: LocalStorage persistence.
+         - Logic: On load, check for 'equiGrow_logs' and 'equiGrow_name'. Restore state if found.
+         - Logic: On ClockOut, we keep the history but the 'active' session is technically over.
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans leading-relaxed">
+
+    <!-- Navbar -->
+    <nav class="bg-white shadow-sm border-b border-slate-200 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center">
+                    <span class="text-2xl font-extrabold text-slate-800 tracking-tight">equi<span class="text-blue-600">Grow</span></span>
+                    <span class="ml-3 px-2 py-0.5 rounded text-xs bg-slate-100 text-slate-600 font-medium border border-slate-200">Time Tracker</span>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <button onclick="scrollToSection('simulator')" class="text-slate-500 hover:text-blue-600 px-3 py-2 rounded-md text-sm font-medium transition">Simulator</button>
+                    <button onclick="scrollToSection('guide')" class="text-slate-500 hover:text-blue-600 px-3 py-2 rounded-md text-sm font-medium transition">Build Guide</button>
+                    <button onclick="scrollToSection('code')" class="bg-blue-600 text-white hover:bg-blue-700 px-4 py-2 rounded-md text-sm font-medium transition">Get Code</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero -->
+    <div class="bg-white border-b border-slate-200">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 text-center">
+            <h1 class="text-4xl font-extrabold text-slate-900 sm:text-5xl sm:tracking-tight lg:text-6xl">
+                Century-Ready Time Tracker
+            </h1>
+            <p class="mt-4 max-w-2xl mx-auto text-xl text-slate-500">
+                Robust tracking for <strong>equiGrow</strong> employees. <span class="text-blue-600 font-bold">New:</span> Auto-generates comprehensive visual dashboards on export.
+            </p>
+        </div>
+    </div>
+
+    <!-- Simulator -->
+    <section id="simulator" class="py-12 bg-slate-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-10">
+                <h2 class="text-3xl font-bold text-slate-900">Live Simulator</h2>
+                <p class="mt-2 text-lg text-slate-600">
+                    Press a button to start. <span class="text-blue-600 font-bold">Data persists even if you refresh the page.</span>
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <!-- Dashboard -->
+                <div class="bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden flex flex-col">
+                    <div class="bg-blue-700 px-6 py-4 border-b border-blue-800 flex justify-between">
+                        <h3 class="text-lg font-semibold text-white">equiGrow Dashboard</h3>
+                        <div id="status-badge" class="px-3 py-1 rounded bg-blue-900 text-xs text-blue-100 uppercase font-bold tracking-wider">
+                            Status: Offline
+                        </div>
+                    </div>
+                    <div class="p-8 flex-1 flex flex-col justify-center space-y-6">
+                        <div>
+                            <label for="sim-name" class="block text-sm font-medium text-slate-700 mb-2">Employee Name</label>
+                            <div class="flex gap-2">
+                                <input type="text" id="sim-name" placeholder="Enter Name" class="flex-1 rounded-md border-slate-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-lg p-3 border">
+                                <button onclick="insertNameSim()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-4 rounded border border-slate-300 transition text-sm">
+                                    INSERT<br>NAME
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- Main Controls -->
+                        <div class="grid grid-cols-2 gap-4">
+                            <button id="btn-in" onclick="handleAction('ClockIn')" class="py-4 rounded-lg font-bold text-white bg-green-600 hover:bg-green-700 shadow-md transition disabled:opacity-50 flex flex-col items-center justify-center">
+                                <span>CLOCK IN</span>
+                                <span id="timer-main" class="text-xs font-mono mt-1 opacity-0 transition-opacity">00:00:00</span>
+                            </button>
+                            <button id="btn-out" onclick="handleAction('ClockOut')" class="py-4 rounded-lg font-bold text-white bg-red-600 hover:bg-red-700 shadow-md transition disabled:opacity-50">CLOCK OUT</button>
+                        </div>
+
+                        <hr class="border-slate-200">
+
+                        <!-- Sub Activities -->
+                        <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Activity Toggles</p>
+                        <div class="grid grid-cols-2 gap-3">
+                            <!-- Meeting -->
+                            <button id="btn-meeting" onclick="handleAction('Meeting')" class="py-3 px-4 border border-slate-300 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition disabled:opacity-50 flex justify-between items-center group">
+                                <span>📅 Meeting</span>
+                                <span id="time-Meeting" class="timer-text text-blue-600 text-xs bg-blue-50 px-2 py-0.5 rounded hidden">00:00:00</span>
+                            </button>
+                            
+                            <!-- Training -->
+                            <button id="btn-training" onclick="handleAction('Training')" class="py-3 px-4 border border-slate-300 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition disabled:opacity-50 flex justify-between items-center group">
+                                <span>🎓 Training</span>
+                                <span id="time-Training" class="timer-text text-blue-600 text-xs bg-blue-50 px-2 py-0.5 rounded hidden">00:00:00</span>
+                            </button>
+                            
+                            <!-- Lunch -->
+                            <button id="btn-lunch" onclick="handleAction('Lunch')" class="py-3 px-4 border border-slate-300 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition disabled:opacity-50 flex justify-between items-center group">
+                                <span>🍔 Lunch</span>
+                                <span id="time-Lunch" class="timer-text text-blue-600 text-xs bg-blue-50 px-2 py-0.5 rounded hidden">00:00:00</span>
+                            </button>
+                            
+                            <!-- Break -->
+                            <button id="btn-break" onclick="handleAction('Break')" class="py-3 px-4 border border-slate-300 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 transition disabled:opacity-50 flex justify-between items-center group">
+                                <span>☕ Break</span>
+                                <span id="time-Break" class="timer-text text-blue-600 text-xs bg-blue-50 px-2 py-0.5 rounded hidden">00:00:00</span>
+                            </button>
+                        </div>
+
+                        <!-- Export Button -->
+                        <button onclick="exportSimulatedData()" class="mt-4 w-full py-3 border-2 border-slate-800 text-slate-800 font-bold rounded-lg hover:bg-slate-800 hover:text-white transition flex items-center justify-center gap-2">
+                            <span class="text-xl">📊</span> EXPORT CSV
+                        </button>
+                        <p class="text-xs text-center text-slate-400 mt-2">To see the full Charts & Pivot Tables, copy the VBA code below.</p>
+
+                        <div id="sim-message" class="hidden p-4 rounded-md text-center text-sm font-medium border"></div>
+                    </div>
+                </div>
+
+                <!-- Database & Chart -->
+                <div class="space-y-6">
+                    <div class="bg-white rounded-xl shadow-lg border border-slate-200 overflow-hidden">
+                        <div class="bg-slate-800 px-6 py-4 border-b border-slate-900">
+                            <h3 class="text-lg font-semibold text-white">TimeLog (Hidden Sheet)</h3>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-slate-200 text-xs">
+                                <thead class="bg-slate-50">
+                                    <tr>
+                                        <th class="px-3 py-2 text-left font-medium text-slate-500">Name</th>
+                                        <th class="px-3 py-2 text-left font-medium text-slate-500">Date</th>
+                                        <th class="px-3 py-2 text-left font-medium text-slate-500">Prod. Time</th>
+                                        <th class="px-3 py-2 text-left font-medium text-slate-500">Non-Prod</th>
+                                        <th class="px-3 py-2 text-left font-medium text-slate-500">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sim-table-body" class="bg-white divide-y divide-slate-200">
+                                    <tr class="text-slate-400 italic text-center"><td colspan="5" class="px-4 py-4">No records yet.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-xl shadow-lg border border-slate-200 p-6">
+                        <h4 class="text-sm font-bold text-slate-500 uppercase tracking-wider mb-4">Long-term Trends</h4>
+                        <div class="chart-container">
+                            <canvas id="prodChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Guide -->
+    <section id="guide" class="py-16 bg-white">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="mb-12">
+                <h2 class="text-3xl font-bold text-slate-900">How to Build It</h2>
+                <p class="mt-4 text-lg text-slate-600">The VBA code below is the engine. It includes <strong>Visual Button Updates</strong> to mimic the timer feature on the website.</p>
+            </div>
+
+            <div class="space-y-12">
+                
+                <!-- Step 1 -->
+                <div class="flex flex-col md:flex-row gap-8 items-start border-l-4 border-blue-500 pl-6">
+                    <div class="flex-shrink-0"><span class="flex items-center justify-center h-12 w-12 rounded-full bg-blue-100 text-blue-600 font-bold text-xl">1</span></div>
+                    <div>
+                        <h3 class="text-2xl font-bold text-slate-800 mb-3">Setup Columns</h3>
+                        <p class="text-slate-600 mb-4">In the <strong>TimeLog</strong> sheet, create these headers in Row 1 (Standard setup):</p>
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+                            <div class="bg-slate-100 p-2 rounded border">A: Name</div>
+                            <div class="bg-slate-100 p-2 rounded border">B: Date</div>
+                            <div class="bg-slate-100 p-2 rounded border">C: Clock In</div>
+                            <div class="bg-slate-100 p-2 rounded border">D: Clock Out</div>
+                            <div class="bg-slate-100 p-2 rounded border">E: Total Lunch</div>
+                            <div class="bg-slate-100 p-2 rounded border">F: Total Break</div>
+                            <div class="bg-slate-100 p-2 rounded border">G: Total Meeting</div>
+                            <div class="bg-slate-100 p-2 rounded border">H: Total Training</div>
+                            <div class="bg-yellow-50 p-2 rounded border border-yellow-200">I: Temp Start</div>
+                            <div class="bg-yellow-50 p-2 rounded border border-yellow-200">J: Temp Type</div>
+                            <div class="bg-slate-100 p-2 rounded border">K: Status</div>
+                            <div class="bg-green-100 p-2 rounded border border-green-200">L: Net Productive</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Step 2 -->
+                <div id="code" class="flex flex-col md:flex-row gap-8 items-start border-l-4 border-indigo-500 pl-6">
+                    <div class="flex-shrink-0"><span class="flex items-center justify-center h-12 w-12 rounded-full bg-indigo-100 text-indigo-600 font-bold text-xl">2</span></div>
+                    <div class="w-full">
+                        <h3 class="text-2xl font-bold text-slate-800 mb-3">The "Full Experience" Macro</h3>
+                        <p class="text-slate-600 mb-2">Includes sheet checks, name insertion, and <strong>updates button text to show activity status</strong>.</p>
+                        <div class="relative group">
+                            <button onclick="copyCode()" class="absolute top-4 right-4 bg-white/90 hover:bg-white text-slate-700 border border-slate-300 px-3 py-1 rounded text-sm font-medium shadow-sm opacity-0 group-hover:opacity-100 transition">Copy</button>
+                            <pre id="vba-code" class="bg-slate-800 text-green-400 p-6 rounded-lg text-sm font-mono overflow-x-auto code-scroll h-96">
+Option Explicit
+
+' Configuration Constants
+' IMPORTANT: Ensure your sheets are named EXACTLY like this
+Const SH_DASH As String = "Dashboard"
+Const SH_LOG As String = "TimeLog"
+
+' Columns
+Const COL_NAME As Integer = 1
+Const COL_DATE As Integer = 2
+Const COL_IN As Integer = 3
+Const COL_OUT As Integer = 4
+Const COL_LUNCH As Integer = 5
+Const COL_BREAK As Integer = 6
+Const COL_MEET As Integer = 7
+Const COL_TRAIN As Integer = 8
+Const COL_TEMP_START As Integer = 9
+Const COL_TEMP_TYPE As Integer = 10
+Const COL_STATUS As Integer = 11
+Const COL_NET As Integer = 12
+
+' --- Helper Function to Check Sheet Existence (Prevents Crash) ---
+Function SheetExists(shtName As String, Optional wb As Workbook) As Boolean
+    Dim sht As Worksheet
+    If wb Is Nothing Then Set wb = ThisWorkbook
+    On Error Resume Next
+    Set sht = wb.Sheets(shtName)
+    On Error GoTo 0
+    SheetExists = Not sht Is Nothing
+End Function
+
+' --- NEW: Name Insert Dialog ---
+Sub InsertName()
+    Dim empName As String
+    Dim wsDash As Worksheet
+    
+    If Not SheetExists(SH_DASH) Then
+        MsgBox "Error: Could not find sheet '" & SH_DASH & "'.", vbCritical
+        Exit Sub
+    End If
+    
+    Set wsDash = ThisWorkbook.Sheets(SH_DASH)
+    
+    empName = InputBox("Please enter the Employee Name:", "equiGrow Employee Setup")
+    
+    If empName <> "" Then
+        wsDash.Range("C2").Value = empName
+        MsgBox "Name updated successfully!", vbInformation
+    End If
+End Sub
+
+' --- NEW: Visual Button Updater ---
+' This Sub changes the button text to show "ACTIVE" or "Started 10:00"
+' NOTE: This works with Form Control Buttons.
+Sub UpdateButtonVisuals(activeActivity As String)
+    Dim ws As Worksheet
+    Dim shp As Shape
+    Set ws = ThisWorkbook.Sheets(SH_DASH)
+    
+    ' List of your button names. 
+    ' IMPORTANT: You must rename your buttons in Excel (Right-click -> Selection Pane) to match these if you want this to work perfectly.
+    ' Or simply ensure the button TEXT matches the activity name initially.
+    
+    On Error Resume Next ' Skip if button shape not found
+    
+    ' Reset all buttons to default text first
+    ws.Shapes("Button 3").TextFrame.Characters.Text = "Meeting"
+    ws.Shapes("Button 4").TextFrame.Characters.Text = "Training"
+    ws.Shapes("Button 5").TextFrame.Characters.Text = "Lunch"
+    ws.Shapes("Button 6").TextFrame.Characters.Text = "Break"
+    
+    ' Highlight the active one
+    If activeActivity = "Meeting" Then ws.Shapes("Button 3").TextFrame.Characters.Text = "Meeting (ACTIVE)"
+    If activeActivity = "Training" Then ws.Shapes("Button 4").TextFrame.Characters.Text = "Training (ACTIVE)"
+    If activeActivity = "Lunch" Then ws.Shapes("Button 5").TextFrame.Characters.Text = "Lunch (ACTIVE)"
+    If activeActivity = "Break" Then ws.Shapes("Button 6").TextFrame.Characters.Text = "Break (ACTIVE)"
+    
+    On Error GoTo 0
+End Sub
+
+Sub HandleActivity(actionType As String)
+    Dim wsDash As Worksheet, wsLog As Worksheet
+    Dim empName As String
+    Dim lastRow As Long, r As Long, foundRow As Long
+    Dim currentStatus As String
+    Dim nowTime As Date
+    
+    ' --- CRASH PROTECTION START ---
+    If Not SheetExists(SH_DASH) Then
+        MsgBox "Error: Could not find sheet '" & SH_DASH & "'. Please rename your sheet.", vbCritical
+        Exit Sub
+    End If
+    If Not SheetExists(SH_LOG) Then
+        MsgBox "Error: Could not find sheet '" & SH_LOG & "'. Please rename your sheet.", vbCritical
+        Exit Sub
+    End If
+    ' --- CRASH PROTECTION END ---
+    
+    Set wsDash = ThisWorkbook.Sheets(SH_DASH)
+    Set wsLog = ThisWorkbook.Sheets(SH_LOG)
+    nowTime = Now
+    
+    ' 1. Validate
+    empName = Trim(wsDash.Range("C2").Value)
+    If empName = "" Then
+        InsertName ' Trigger name insert if empty
+        empName = Trim(wsDash.Range("C2").Value)
+        If empName = "" Then Exit Sub ' User cancelled
+    End If
+    
+    ' 2. Find Record (Scan backwards to find open session)
+    lastRow = wsLog.Cells(wsLog.Rows.Count, COL_NAME).End(xlUp).Row
+    foundRow = 0
+    For r = lastRow To 2 Step -1
+        If wsLog.Cells(r, COL_NAME).Value = empName And wsLog.Cells(r, COL_STATUS).Value <> "Closed" Then
+            foundRow = r
+            Exit For
+        End If
+    Next r
+    
+    ' 3. Logic
+    If actionType = "ClockIn" Then
+        If foundRow > 0 Then MsgBox "Already In!", vbInformation: Exit Sub
+        lastRow = lastRow + 1
+        wsLog.Cells(lastRow, COL_NAME).Value = empName
+        wsLog.Cells(lastRow, COL_DATE).Value = Date
+        wsLog.Cells(lastRow, COL_DATE).NumberFormat = "yyyy-mm-dd"
+        wsLog.Cells(lastRow, COL_IN).Value = nowTime
+        wsLog.Cells(lastRow, COL_STATUS).Value = "Working"
+        wsLog.Cells(lastRow, COL_LUNCH).Value = 0: wsLog.Cells(lastRow, COL_BREAK).Value = 0
+        wsLog.Cells(lastRow, COL_MEET).Value = 0: wsLog.Cells(lastRow, COL_TRAIN).Value = 0
+        MsgBox "Clocked In! Timer Started.", vbInformation
+        ' Reset visual buttons
+        UpdateButtonVisuals "Working"
+        
+    ElseIf actionType = "ClockOut" Then
+        If foundRow = 0 Then MsgBox "Clock In first.", vbExclamation: Exit Sub
+        If wsLog.Cells(foundRow, COL_STATUS).Value <> "Working" Then
+            MsgBox "End your " & wsLog.Cells(foundRow, COL_STATUS).Value & " first.", vbExclamation: Exit Sub
+        End If
+        
+        wsLog.Cells(foundRow, COL_OUT).Value = nowTime
+        wsLog.Cells(foundRow, COL_STATUS).Value = "Closed"
+        
+        Dim totalDur As Double, nonProd As Double
+        totalDur = (nowTime - wsLog.Cells(foundRow, COL_IN).Value) * 24
+        nonProd = wsLog.Cells(foundRow, COL_LUNCH).Value + wsLog.Cells(foundRow, COL_BREAK).Value
+        wsLog.Cells(foundRow, COL_NET).Value = totalDur - nonProd
+        wsLog.Cells(foundRow, COL_NET).NumberFormat = "0.00"
+        MsgBox "Clocked Out. Net Hours: " & Format(totalDur - nonProd, "0.00"), vbInformation
+        UpdateButtonVisuals "Closed"
+        
+    Else ' Toggles (Meeting, Lunch, etc)
+        If foundRow = 0 Then MsgBox "Clock In first.", vbExclamation: Exit Sub
+        currentStatus = wsLog.Cells(foundRow, COL_STATUS).Value
+        
+        If currentStatus = actionType Then ' Stop Activity
+            Dim dur As Double
+            dur = (nowTime - wsLog.Cells(foundRow, COL_TEMP_START).Value) * 24
+            Dim targetCol As Integer
+            Select Case actionType
+                Case "Meeting": targetCol = COL_MEET
+                Case "Training": targetCol = COL_TRAIN
+                Case "Lunch": targetCol = COL_LUNCH
+                Case "Break": targetCol = COL_BREAK
+            End Select
+            wsLog.Cells(foundRow, targetCol).Value = wsLog.Cells(foundRow, targetCol).Value + dur
+            wsLog.Cells(foundRow, COL_STATUS).Value = "Working"
+            MsgBox actionType & " Ended.", vbInformation
+            UpdateButtonVisuals "Working"
+        ElseIf currentStatus = "Working" Then ' Start Activity
+            wsLog.Cells(foundRow, COL_STATUS).Value = actionType
+            wsLog.Cells(foundRow, COL_TEMP_START).Value = nowTime
+            MsgBox actionType & " Started (" & Format(nowTime, "hh:mm") & ")", vbInformation
+            UpdateButtonVisuals actionType
+        Else
+            MsgBox "You are in " & currentStatus & ". End it first.", vbExclamation
+        End If
+    End If
+End Sub
+
+' === DASHBOARD GENERATOR ===
+Sub ExportWithDashboard()
+    Dim newWb As Workbook
+    Dim wsSource As Worksheet, wsDest As Worksheet, wsDash As Worksheet
+    Dim lastRow As Long
+    Dim rng As Range
+    Dim pc As PivotCache
+    Dim ptTrend As PivotTable, ptPie As PivotTable
+    Dim chTrend As Chart, chPie As Chart
+    
+    ' --- CRASH PROTECTION START ---
+    If Not SheetExists(SH_LOG) Then
+        MsgBox "Error: Could not find sheet '" & SH_LOG & "' to export data. Please rename it.", vbCritical
+        Exit Sub
+    End If
+    ' --- CRASH PROTECTION END ---
+    
+    Set wsSource = ThisWorkbook.Sheets(SH_LOG)
+    lastRow = wsSource.Cells(wsSource.Rows.Count, 1).End(xlUp).Row
+    If lastRow < 2 Then MsgBox "No data to export!", vbExclamation: Exit Sub
+    
+    ' 1. New Workbook
+    Set newWb = Workbooks.Add
+    Set wsDest = newWb.Sheets(1)
+    wsDest.Name = "Raw Data"
+    wsSource.Range("A1:L" & lastRow).Copy wsDest.Range("A1")
+    wsDest.Columns.AutoFit
+    
+    ' 2. Create Dashboard Sheet
+    Set wsDash = newWb.Sheets.Add(Before:=wsDest)
+    wsDash.Name = "equiGrow Executive Dashboard"
+    wsDash.Range("A1").Value = "equiGrow Productivity Report"
+    wsDash.Range("A1").Font.Size = 22: wsDash.Range("A1").Font.Bold = True
+    wsDash.Range("A1").Font.Color = RGB(59, 130, 246) ' Blue Brand Color
+    
+    ' Define Data Range
+    Set rng = wsDest.Range("A1:L" & lastRow)
+    Set pc = newWb.PivotCaches.Create(SourceType:=xlDatabase, SourceData:=rng)
+    
+    ' --- PIVOT 1: Productivity Trend (Line Chart) ---
+    Set ptTrend = pc.CreatePivotTable(TableDestination:=wsDash.Range("A5"), TableName:="TrendPivot")
+    With ptTrend
+        .PivotFields("Date").Orientation = xlRowField
+        .PivotFields("Date").AutoGroup
+        .AddDataField .PivotFields("Net Productive"), "Avg Productivity", xlAverage
+    End With
+    
+    ' Chart 1: Trend
+    Set chTrend = wsDash.Shapes.AddChart2(332, xlLineMarkers).Chart ' 332 = Line Chart
+    chTrend.SetSourceData Source:=wsDash.Range("A5").CurrentRegion
+    chTrend.ChartTitle.Text = "Productivity Trend (Hours/Day)"
+    ' Position Chart
+    With wsDash.Shapes(wsDash.Shapes.Count)
+        .Left = wsDash.Range("D5").Left
+        .Top = wsDash.Range("D5").Top
+        .Width = 400
+        .Height = 250
+    End With
+    
+    ' --- PIVOT 2: Activity Breakdown (Pie Chart) ---
+    Set ptPie = pc.CreatePivotTable(TableDestination:=wsDash.Range("A25"), TableName:="PiePivot")
+    With ptPie
+        ' We add multiple Sum fields to create data for the Pie
+        .AddDataField .PivotFields("Total Meeting"), "Meetings", xlSum
+        .AddDataField .PivotFields("Total Training"), "Training", xlSum
+        .AddDataField .PivotFields("Total Lunch"), "Lunch", xlSum
+        .AddDataField .PivotFields("Total Break"), "Breaks", xlSum
+        .AddDataField .PivotFields("Net Productive"), "Work", xlSum
+        .DataPivotField.Orientation = xlRowField ' Transpose to rows for Charting
+    End With
+    
+    ' Chart 2: Pie
+    Set chPie = wsDash.Shapes.AddChart2(251, xlPie).Chart ' 251 = Pie Chart
+    chPie.SetSourceData Source:=wsDash.Range("A25").CurrentRegion
+    chPie.ChartTitle.Text = "Time Distribution Analysis"
+    ' Position Chart
+    With wsDash.Shapes(wsDash.Shapes.Count)
+        .Left = wsDash.Range("D25").Left
+        .Top = wsDash.Range("D25").Top
+        .Width = 400
+        .Height = 250
+    End With
+
+    wsDash.Activate
+    MsgBox "Export Complete! Generated 'Trend' and 'Distribution' dashboards.", vbInformation
+End Sub
+
+' Button Hooks
+Sub Btn_InsertName(): InsertName: End Sub
+Sub Btn_ClockIn(): HandleActivity "ClockIn": End Sub
+Sub Btn_ClockOut(): HandleActivity "ClockOut": End Sub
+Sub Btn_Meeting(): HandleActivity "Meeting": End Sub
+Sub Btn_Training(): HandleActivity "Training": End Sub
+Sub Btn_Lunch(): HandleActivity "Lunch": End Sub
+Sub Btn_Break(): HandleActivity "Break": End Sub
+Sub Btn_Export(): ExportWithDashboard: End Sub
+                            </pre>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Step 3 -->
+                <div class="flex flex-col md:flex-row gap-8 items-start border-l-4 border-purple-500 pl-6">
+                    <div class="flex-shrink-0"><span class="flex items-center justify-center h-12 w-12 rounded-full bg-purple-100 text-purple-600 font-bold text-xl">3</span></div>
+                    <div>
+                        <h3 class="text-2xl font-bold text-slate-800 mb-3">Add Export & Name Buttons</h3>
+                        <p class="text-slate-600">
+                            Create the <strong>INSERT NAME</strong> button (Assign <code>Btn_InsertName</code>) and the <strong>EXPORT DASHBOARD</strong> button (Assign <code>Btn_Export</code>). 
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Scripts -->
+    <script>
+        // --- Simulation State ---
+        let logs = []; 
+        let currentChart = null;
+        
+        // --- Persistence Constants ---
+        const STORAGE_KEY = 'equiGrow_logs';
+        const NAME_KEY = 'equiGrow_name';
+
+        // --- Live Timer Logic ---
+        setInterval(updateTimers, 1000);
+
+        function updateTimers() {
+            // Find currently open log
+            const log = logs.find(l => l.status !== 'Closed');
+            
+            // 1. Handle Main Clock (Clocked In Duration)
+            const mainTimer = document.getElementById('timer-main');
+            if (log) {
+                // Ensure log.start is a Date object (if loaded from JSON string)
+                if (typeof log.start === 'string') log.start = new Date(log.start);
+                
+                mainTimer.innerText = formatDuration(new Date() - log.start);
+                mainTimer.classList.remove('opacity-0');
+            } else {
+                mainTimer.classList.add('opacity-0');
+            }
+
+            // 2. Handle Sub-Activity Timers
+            const activities = ['Meeting', 'Training', 'Lunch', 'Break'];
+            activities.forEach(act => {
+                const el = document.getElementById('time-' + act);
+                if (log && log.status === act && log.tempStart) {
+                    if (typeof log.tempStart === 'string') log.tempStart = new Date(log.tempStart);
+                    
+                    const diff = new Date() - log.tempStart;
+                    el.innerText = formatDuration(diff);
+                    el.classList.remove('hidden');
+                } else {
+                    el.classList.add('hidden');
+                }
+            });
+        }
+
+        function formatDuration(ms) {
+            if (ms < 0) ms = 0;
+            const sec = Math.floor((ms / 1000) % 60).toString().padStart(2, '0');
+            const min = Math.floor((ms / (1000 * 60)) % 60).toString().padStart(2, '0');
+            const hrs = Math.floor((ms / (1000 * 60 * 60))).toString().padStart(2, '0');
+            return `${hrs}:${min}:${sec}`;
+        }
+        
+        function insertNameSim() {
+            const name = prompt("Please enter the Employee Name:", "");
+            if (name) {
+                document.getElementById('sim-name').value = name;
+                saveState(); // Save name immediately
+                showMessage("Name updated successfully!", "success");
+            }
+        }
+
+        function handleAction(type) {
+            const nameInput = document.getElementById('sim-name');
+            const name = nameInput.value.trim();
+            if (!name) { showMessage('Please enter a name first.', 'error'); return; }
+
+            // Ensure name is saved even if user typed it manually without "Insert Name"
+            saveState();
+
+            const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD format
+            let log = logs.find(l => l.name === name && l.date === today && l.status !== 'Closed');
+
+            // --- Clock In ---
+            if (type === 'ClockIn') {
+                if (log) { showMessage('Already Clocked In!', 'info'); return; }
+                log = {
+                    name, date: today, start: new Date(), end: null,
+                    lunchSum: 0, breakSum: 0, meetSum: 0, trainSum: 0,
+                    status: 'Working', tempStart: null, net: 0
+                };
+                logs.push(log);
+                saveState(); // Save state
+                showMessage('Clocked In Successfully.', 'success');
+                updateUI(log);
+                return;
+            }
+
+            if (!log) { showMessage('Please Clock In first.', 'error'); return; }
+
+            // --- Clock Out ---
+            if (type === 'ClockOut') {
+                if (log.status !== 'Working') {
+                    showMessage(`You are currently in ${log.status}. End it first.`, 'error');
+                    return;
+                }
+                log.end = new Date();
+                log.status = 'Closed';
+                
+                const totalHours = (log.end - log.start) / 3600000;
+                // If clicked instantly, add fake data for chart
+                const finalTotal = totalHours < 0.01 ? (Math.random()*8)+1 : totalHours;
+                
+                log.net = finalTotal - (log.lunchSum + log.breakSum); 
+                saveState(); // Save final state before refresh logic (simulated by next line)
+                showMessage(`Clocked Out. Net Productive: ${log.net.toFixed(2)} hrs`, 'success');
+                updateUI(log);
+                return;
+            }
+
+            // --- Toggles ---
+            if (log.status === type) {
+                const duration = (new Date() - new Date(log.tempStart)) / 3600000; 
+                const finalDur = duration < 0.001 ? 0.5 : duration; // Fake data if instant
+
+                if (type === 'Meeting') log.meetSum += finalDur;
+                if (type === 'Training') log.trainSum += finalDur;
+                if (type === 'Lunch') log.lunchSum += finalDur;
+                if (type === 'Break') log.breakSum += finalDur;
+
+                log.status = 'Working';
+                log.tempStart = null;
+                saveState();
+                showMessage(`${type} Ended. Added ${finalDur.toFixed(2)} hrs.`, 'success');
+            } 
+            else if (log.status === 'Working') {
+                log.status = type;
+                log.tempStart = new Date();
+                saveState();
+                showMessage(`${type} Started.`, 'info');
+            } 
+            else {
+                showMessage(`Cannot start ${type}. You are in ${log.status}.`, 'error');
+            }
+            updateUI(log);
+        }
+
+        // --- PERSISTENCE FUNCTIONS ---
+        function saveState() {
+            // Save logs
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
+            
+            // Save current name input
+            const nameVal = document.getElementById('sim-name').value;
+            if(nameVal) localStorage.setItem(NAME_KEY, nameVal);
+        }
+
+        function loadState() {
+            // 1. Load Name
+            const savedName = localStorage.getItem(NAME_KEY);
+            if (savedName) {
+                document.getElementById('sim-name').value = savedName;
+            }
+
+            // 2. Load Logs
+            const savedLogs = localStorage.getItem(STORAGE_KEY);
+            if (savedLogs) {
+                try {
+                    logs = JSON.parse(savedLogs);
+                    
+                    // Fix Date Objects (JSON parses dates as strings)
+                    logs.forEach(l => {
+                        if (l.start) l.start = new Date(l.start);
+                        if (l.end) l.end = new Date(l.end);
+                        if (l.tempStart) l.tempStart = new Date(l.tempStart);
+                    });
+                    
+                    // Find active log to update UI state
+                    const activeLog = logs.find(l => l.status !== 'Closed');
+                    updateUI(activeLog);
+                    
+                } catch(e) {
+                    console.error("Error loading saved state", e);
+                    logs = [];
+                }
+            }
+        }
+
+        // --- EXPORT FUNCTIONALITY ---
+        function exportSimulatedData() {
+            if (logs.length === 0) {
+                showMessage("No data to export yet!", "error");
+                return;
+            }
+            
+            // CSV Header
+            let csvContent = "data:text/csv;charset=utf-8,";
+            csvContent += "Name,Date,Start,End,Net Productive,Lunch,Break,Meeting,Training,Status\n";
+
+            // CSV Rows
+            logs.forEach(row => {
+                const fmt = (d) => d ? d.toLocaleTimeString() : "";
+                const net = row.status === 'Closed' ? row.net.toFixed(2) : "0.00";
+                csvContent += `${row.name},${row.date},${fmt(row.start)},${fmt(row.end)},${net},${row.lunchSum.toFixed(2)},${row.breakSum.toFixed(2)},${row.meetSum.toFixed(2)},${row.trainSum.toFixed(2)},${row.status}\n`;
+            });
+
+            // Download Trigger
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", "equigrow_tracker_export.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            
+            showMessage("Data exported to CSV successfully!", "success");
+        }
+
+        function updateUI(activeLog) {
+            updateTable();
+            updateChart();
+            updateButtons(activeLog);
+            // Trigger immediate timer update for snappiness
+            updateTimers();
+        }
+
+        function updateButtons(log) {
+            ['btn-meeting', 'btn-training', 'btn-lunch', 'btn-break'].forEach(id => {
+                document.getElementById(id).classList.remove('active-activity');
+            });
+            const statusBadge = document.getElementById('status-badge');
+            
+            if (!log || log.status === 'Closed') {
+                statusBadge.innerText = "Status: Offline";
+                statusBadge.className = "px-3 py-1 rounded bg-slate-600 text-xs text-slate-100 uppercase font-bold tracking-wider";
+                return;
+            }
+
+            statusBadge.innerText = "Status: " + log.status;
+            statusBadge.className = "px-3 py-1 rounded bg-green-600 text-xs text-white uppercase font-bold tracking-wider";
+
+            if (log.status !== 'Working') {
+                const map = { 'Meeting': 'btn-meeting', 'Training': 'btn-training', 'Lunch': 'btn-lunch', 'Break': 'btn-break' };
+                const activeId = map[log.status];
+                if (activeId) document.getElementById(activeId).classList.add('active-activity');
+            }
+        }
+
+        function updateTable() {
+            const tbody = document.getElementById('sim-table-body');
+            tbody.innerHTML = '';
+            logs.slice().reverse().forEach(log => {
+                const tr = document.createElement('tr');
+                const fmt = (d) => d ? d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : '-';
+                const displayNet = log.status === 'Closed' ? log.net.toFixed(2) + ' hrs' : 'Running...';
+                const nonProd = (log.lunchSum + log.breakSum).toFixed(2);
+                tr.innerHTML = `<td class="px-3 py-2 font-medium text-slate-900">${log.name}</td><td class="px-3 py-2 text-slate-500 font-mono">${log.date}</td><td class="px-3 py-2 text-green-600 font-bold">${displayNet}</td><td class="px-3 py-2 text-slate-500">${nonProd} hrs</td><td class="px-3 py-2 text-xs font-mono">${log.status}</td>`;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function updateChart() {
+            const ctx = document.getElementById('prodChart').getContext('2d');
+            if (currentChart) currentChart.destroy();
+            let totalProd = 0, totalBreak = 0, totalMeeting = 0, totalTraining = 0;
+            logs.forEach(l => {
+                const currentNet = l.status === 'Closed' ? l.net : 0; 
+                totalProd += currentNet > 0 ? currentNet : 0;
+                totalBreak += l.lunchSum + l.breakSum;
+                totalMeeting += l.meetSum;
+                totalTraining += l.trainSum;
+            });
+            const regularWork = Math.max(0, totalProd - totalMeeting - totalTraining);
+            currentChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: ['Time Distribution'],
+                    datasets: [
+                        { label: 'Regular Work', data: [regularWork], backgroundColor: '#3b82f6' },
+                        { label: 'Meetings', data: [totalMeeting], backgroundColor: '#8b5cf6' },
+                        { label: 'Training', data: [totalTraining], backgroundColor: '#10b981' },
+                        { label: 'Breaks/Lunch', data: [totalBreak], backgroundColor: '#ef4444' }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, title: {display:true, text:'Hours'} } },
+                    plugins: { legend: { position: 'bottom' } }
+                }
+            });
+        }
+
+        function showMessage(msg, type) {
+            const el = document.getElementById('sim-message');
+            el.innerText = msg;
+            el.className = `p-4 rounded-md text-center text-sm font-medium border mt-4 ${type === 'error' ? 'bg-red-50 text-red-800 border-red-200' : type === 'success' ? 'bg-green-50 text-green-800 border-green-200' : 'bg-blue-50 text-blue-800 border-blue-200'}`;
+            el.classList.remove('hidden');
+            setTimeout(() => el.classList.add('hidden'), 4000);
+        }
+
+        // Fixed Copy Code Function using execCommand as fallback
+        function copyCode() {
+            const codeText = document.getElementById('vba-code').innerText;
+            const textArea = document.createElement("textarea");
+            textArea.value = codeText;
+            document.body.appendChild(textArea);
+            textArea.select();
+            try {
+                document.execCommand('copy');
+                alert('Code copied!');
+            } catch (err) {
+                console.error('Fallback: Oops, unable to copy', err);
+            }
+            document.body.removeChild(textArea);
+        }
+
+        function scrollToSection(id) { document.getElementById(id).scrollIntoView({behavior:'smooth'}); }
+        
+        // --- Init ---
+        window.addEventListener('load', () => {
+            loadState(); // Restore from local storage on load
+            updateChart();
+        });
+    </script>
+</body>
+</html>
